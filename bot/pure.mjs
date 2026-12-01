@@ -125,6 +125,27 @@ export function accessTaskWhere(userId, id) {
   };
 }
 
+// Write guard for one task: like accessTaskWhere, but a project member needs a
+// role that may edit (anything but VIEWER), matching canEditProject on the web.
+// Read-only screens use accessTaskWhere; every change goes through this.
+export function editableTaskWhere(userId, id) {
+  return {
+    id,
+    OR: [
+      { userId },
+      { assigneeId: userId },
+      {
+        project: {
+          OR: [
+            { userId },
+            { members: { some: { userId, role: { not: "VIEWER" } } } },
+          ],
+        },
+      },
+    ],
+  };
+}
+
 // --- callback_data routing builders ----------------------------------------
 export const bugBackData = (bugId, page, projectId) =>
   projectId ? `bug:${bugId}:${page}:${projectId}` : `bug:${bugId}:${page}`;

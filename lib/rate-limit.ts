@@ -2,6 +2,14 @@
 // Used to throttle failed login attempts (brute-force protection).
 const store = new Map<string, { count: number; resetAt: number }>();
 
+// Keys include attacker-chosen values (emails, IPs), so expired entries are
+// swept once a map gets large instead of living until that key is seen again.
+const SWEEP_AT = 10_000;
+function sweep(map: Map<string, { count: number; resetAt: number }>, now: number) {
+  if (map.size < SWEEP_AT) return;
+  for (const [key, entry] of map) if (entry.resetAt < now) map.delete(key);
+}
+
 const LIMIT = 8; // failed attempts…
 const WINDOW_MS = 15 * 60 * 1000; // …per 15 minutes
 
@@ -17,6 +25,7 @@ export function isRateLimited(key: string): boolean {
 
 export function recordFailedAttempt(key: string): void {
   const now = Date.now();
+  sweep(store, now);
   const entry = store.get(key);
   if (!entry || entry.resetAt < now) {
     store.set(key, { count: 1, resetAt: now + WINDOW_MS });
@@ -36,6 +45,7 @@ const buckets = new Map<string, { count: number; resetAt: number }>();
 
 export function rateLimit(key: string, limit: number, windowMs: number): boolean {
   const now = Date.now();
+  sweep(buckets, now);
   const entry = buckets.get(key);
   if (!entry || entry.resetAt < now) {
     buckets.set(key, { count: 1, resetAt: now + windowMs });

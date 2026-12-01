@@ -20,6 +20,7 @@ let notificationsModule: Awaited<typeof import("../lib/actions/notifications")>;
 let trashModule: Awaited<typeof import("../lib/actions/trash")>;
 let featureStoreModule: Awaited<typeof import("../lib/feature-store")>;
 let weeklyReviewModule: Awaited<typeof import("../lib/weekly-review")>;
+let attachmentsAccessModule: Awaited<typeof import("../lib/attachments-access")>;
 
 before(async () => {
   await mkdir(tmpDir, { recursive: true });
@@ -32,6 +33,7 @@ before(async () => {
   trashModule = await import("../lib/actions/trash");
   featureStoreModule = await import("../lib/feature-store");
   weeklyReviewModule = await import("../lib/weekly-review");
+  attachmentsAccessModule = await import("../lib/attachments-access");
 });
 
 after(async () => {
@@ -131,6 +133,13 @@ test("accessible projects can be attached by members but not outsiders", async (
 
   assert.equal(await resolveAccessibleProjectId(member.id, project.id), project.id);
   assert.equal(await resolveAccessibleProjectId(outsider.id, project.id), null);
+
+  // A read-only VIEWER can see the project but cannot add things to it.
+  const viewer = await createUser("Access Viewer");
+  await prisma.projectMember.create({
+    data: { projectId: project.id, userId: viewer.id, role: "VIEWER" },
+  });
+  assert.equal(await resolveAccessibleProjectId(viewer.id, project.id), null);
 
   const memberNote = await createNoteForUser(member.id, {
     title: "Shared note",
@@ -376,4 +385,66 @@ test("weekly review summarizes active work and ignores archived project data", a
   assert.equal(review.stats.bugsCreated, 1);
   assert.equal(review.stats.projectsActive, 1);
   assert.equal(review.topCompleted.some((item) => item.includes("Old archived task")), false);
+});
+
+test("viewers can read attachments but not upload or delete them", async () => {
+  const { canAccessProject, canAccessTask, canAttachToProject, canAttachToTask } =
+    attachmentsAccessModule;
+
+  const owner = await createUser("Attach Owner");
+  const editor = await createUser("Attach Editor");
+  const viewer = await createUser("Attach Viewer");
+  const outsider = await createUser("Attach Outsider");
+  const project = await prisma.project.create({ data: { name: "Attach Project", userId: owner.id } });
+  await prisma.projectMember.createMany({
+    data: [
+      { projectId: project.id, userId: editor.id, role: "MEMBER" },
+      { projectId: project.id, userId: viewer.id, role: "VIEWER" },
+    ],
+  });
+  const task = await prisma.task.create({
+    data: { title: "Attach Task", userId: owner.id, projectId: project.id },
+  });
+
+  for (const [who, read, write] of [
+    [owner, true, true],
+    [editor, true, true],
+    [viewer, true, false],
+    [outsider, false, false],
+  ] as const) {
+    assert.equal(await canAccessProject(who.id, project.id), read, `${who.name} read project`);
+    assert.equal(await canAccessTask(who.id, task.id), read, `${who.name} read task`);
+    assert.equal(await canAttachToProject(who.id, project.id), write, `${who.name} write project`);
+    assert.equal(await canAttachToTask(who.id, task.id), write, `${who.name} write task`);
+  }
+});
+
+test("bot: viewers can open a shared task but not change it", async () => {
+  const { accessTaskWhere, editableTaskWhere } = await import("../bot/pure.mjs");
+
+  const owner = await createUser("Bot Owner");
+  const member = await createUser("Bot Member");
+  const viewer = await createUser("Bot Viewer");
+  const outsider = await createUser("Bot Outsider");
+  const project = await prisma.project.create({ data: { name: "Bot Project", userId: owner.id } });
+  await prisma.projectMember.createMany({
+    data: [
+      { projectId: project.id, userId: member.id, role: "MEMBER" },
+      { projectId: project.id, userId: viewer.id, role: "VIEWER" },
+    ],
+  });
+  const task = await prisma.task.create({
+    data: { title: "Bot Task", userId: owner.id, projectId: project.id },
+  });
+
+  const can = async (where: object) => Boolean(await prisma.task.findFirst({ where }));
+  for (const [who, read, write] of [
+    [owner, true, true],
+    [member, true, true],
+    [viewer, true, false],
+    [outsider, false, false],
+  ] as const) {
+    assert.equal(await can(accessTaskWhere(who.id, task.id)), read, `${who.name} read`);
+    assert.equal(await can(editableTaskWhere(who.id, task.id)), write, `${who.name} write`);
+  }
 });

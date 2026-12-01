@@ -3,6 +3,7 @@ import { format } from "date-fns";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { isSameOrigin } from "@/lib/same-origin";
 
 async function getUserId() {
   const session = await auth();
@@ -46,6 +47,9 @@ function asDate(v: unknown): Date | null {
 }
 
 export async function POST(req: Request) {
+  // Import wipes the user's data, so never accept it from another site.
+  if (!isSameOrigin(req))
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const userId = await getUserId();
   if (!userId)
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

@@ -172,7 +172,8 @@ Password: demo1234
 
 > [!IMPORTANT]
 > Before exposing ProjectHub publicly, set a real `NEXTAUTH_SECRET` in `.env`
-> (`openssl rand -base64 32`).
+> (`openssl rand -base64 32`), and once your own accounts exist set
+> `ALLOW_REGISTRATION="false"` so strangers can't sign up.
 
 ---
 

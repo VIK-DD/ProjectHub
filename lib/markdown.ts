@@ -3,11 +3,16 @@
 // blockquotes, hr, paragraphs). Input is HTML-escaped first, so it's safe to
 // render the result with dangerouslySetInnerHTML for a single user's own notes.
 
+// Quotes are escaped too: link and image URLs/alt text are placed inside
+// double-quoted attributes, so an unescaped `"` would let a note break out of
+// the attribute and add an event handler (e.g. `onerror=`).
 function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function inline(text: string): string {

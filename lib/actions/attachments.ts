@@ -8,8 +8,8 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
 import {
   UPLOAD_DIR,
-  canAccessProject,
-  canAccessTask,
+  canAttachToProject,
+  canAttachToTask,
 } from "@/lib/attachments-access";
 import type { Result } from "@/lib/actions/helpers";
 
@@ -18,10 +18,12 @@ export async function deleteAttachment(id: string): Promise<Result> {
   const att = await prisma.attachment.findUnique({ where: { id } });
   if (!att) return { ok: false, error: "Attachment not found" };
 
+  // Deleting is a write: the uploader, or someone who may edit the task or
+  // project. Read-only access (VIEWER) is not enough.
   let allowed = att.userId === user.id;
-  if (!allowed && att.taskId) allowed = await canAccessTask(user.id, att.taskId);
+  if (!allowed && att.taskId) allowed = await canAttachToTask(user.id, att.taskId);
   if (!allowed && att.projectId)
-    allowed = await canAccessProject(user.id, att.projectId);
+    allowed = await canAttachToProject(user.id, att.projectId);
   if (!allowed) return { ok: false, error: "Not allowed" };
 
   await prisma.attachment.delete({ where: { id } });

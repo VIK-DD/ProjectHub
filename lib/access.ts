@@ -31,17 +31,16 @@ export function canEditProject(role: ProjectRole) {
   return role !== "VIEWER";
 }
 
-// Returns the projectId only if the user may attach things to it.
+// Returns the projectId only if the user may attach things to it: the owner
+// or a member who can edit. A read-only VIEWER cannot add tasks, bugs or
+// notes to a shared project.
 export async function resolveAccessibleProjectId(
   userId: string,
   projectId?: string | null,
 ) {
   if (!projectId) return null;
-  const p = await prisma.project.findFirst({
-    where: { id: projectId, ...accessibleProjectsWhere(userId) },
-    select: { id: true },
-  });
-  return p?.id ?? null;
+  const access = await getProjectAccess(userId, projectId);
+  return access && canEditProject(access.role) ? projectId : null;
 }
 
 // All users who can be assigned within a project (owner + members).

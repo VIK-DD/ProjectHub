@@ -33,6 +33,7 @@ import {
   inlineTaskIdFromMessage,
   taskAccessFilter,
   accessTaskWhere,
+  editableTaskWhere,
   bugBackData,
   noteBackData,
   noteOpenData,
@@ -1042,15 +1043,46 @@ async function showTaskScreen(chat, mid, user, id) {
 const NOT_LINKED =
   "👋 <b>Welcome to ProjectHub</b>\n\nYour Telegram isn't connected to a ProjectHub account yet.\n\n1. Open ProjectHub → <b>Settings → Telegram</b>\n2. Tap <b>Connect Telegram</b> to get a code\n3. Send it here: <code>/link YOURCODE</code>";
 
+// Link codes are short (6 chars), so each chat gets a handful of wrong guesses
+// per window; without this a chat could walk the code space while a real code
+// is live.
+const LINK_MAX_FAILS = 5;
+const LINK_WINDOW_MS = 15 * 60 * 1000;
+const linkFailures = new Map(); // chatId -> { count, resetAt }
+
+function linkBlocked(chat) {
+  const entry = linkFailures.get(String(chat));
+  if (!entry) return false;
+  if (entry.resetAt < Date.now()) {
+    linkFailures.delete(String(chat));
+    return false;
+  }
+  return entry.count >= LINK_MAX_FAILS;
+}
+
+function recordLinkFailure(chat) {
+  const now = Date.now();
+  if (linkFailures.size > 10_000) {
+    for (const [key, entry] of linkFailures) if (entry.resetAt < now) linkFailures.delete(key);
+  }
+  const entry = linkFailures.get(String(chat));
+  if (!entry || entry.resetAt < now) linkFailures.set(String(chat), { count: 1, resetAt: now + LINK_WINDOW_MS });
+  else entry.count += 1;
+}
+
 async function handleLink(chat, code) {
   if (!code) return void send(chat, "Usage: <code>/link YOURCODE</code>");
+  if (linkBlocked(chat))
+    return void send(chat, "⏳ Too many wrong codes. Try again in 15 minutes.");
   const token = await prisma.telegramLinkToken.findUnique({
     where: { code: code.toUpperCase().trim() },
   });
   if (!token || token.expiresAt < new Date()) {
+    recordLinkFailure(chat);
     if (token) await prisma.telegramLinkToken.delete({ where: { id: token.id } });
     return void send(chat, "❌ Invalid or expired code. Generate a new one in Settings → Telegram.");
   }
+  linkFailures.delete(String(chat));
   // Ensure this chat isn't linked to another account.
   await prisma.user.updateMany({
     where: { telegramChatId: String(chat) },
@@ -1195,7 +1227,7 @@ async function handleMessage(msg) {
     const id = s.taskId;
     clearSession(chat);
     const task = await prisma.task.findFirst({
-      where: accessTaskWhere(user.id, id),
+      where: editableTaskWhere(user.id, id),
     });
     if (!task) return void send(chat, "Task not found.");
     await prisma.task.update({ where: { id }, data: { title: text } });
@@ -1692,7 +1724,7 @@ async function handleCallback(cq) {
 
   // task actions
   if (action === "done") {
-    const task = await prisma.task.findFirst({ where: accessTaskWhere(user.id, arg) });
+    const task = await prisma.task.findFirst({ where: editableTaskWhere(user.id, arg) });
     if (!task) return void answer(cq.id, "Not found");
     await prisma.task.update({ where: { id: arg }, data: { status: "DONE", completedAt: new Date() } });
     if (task.recurrence) await spawnNext(task);
@@ -1702,7 +1734,7 @@ async function handleCallback(cq) {
     return void edit(chat, mid, `✅ <s>${esc(task.title)}</s>`);
   }
   if (action === "snooze") {
-    const task = await prisma.task.findFirst({ where: accessTaskWhere(user.id, arg) });
+    const task = await prisma.task.findFirst({ where: editableTaskWhere(user.id, arg) });
     if (!task) return void answer(cq.id, "Not found");
     const d = task.dueDate ? new Date(task.dueDate) : new Date();
     d.setDate(d.getDate() + 1);
@@ -1739,7 +1771,7 @@ async function handleCallback(cq) {
   }
   if (action === "setstatus") {
     const id = parts[1];
-    const task = await prisma.task.findFirst({ where: accessTaskWhere(user.id, id) });
+    const task = await prisma.task.findFirst({ where: editableTaskWhere(user.id, id) });
     if (!task) return void answer(cq.id, "Not found");
     await applyStatus(user, task, parts[2]);
     await answer(cq.id, "Updated");
@@ -1747,7 +1779,7 @@ async function handleCallback(cq) {
   }
   if (action === "setprio") {
     const id = parts[1];
-    const task = await prisma.task.findFirst({ where: accessTaskWhere(user.id, id) });
+    const task = await prisma.task.findFirst({ where: editableTaskWhere(user.id, id) });
     if (!task) return void answer(cq.id, "Not found");
     await prisma.task.update({ where: { id }, data: { priority: parts[2] } });
     await answer(cq.id, "Updated");
@@ -1755,7 +1787,7 @@ async function handleCallback(cq) {
   }
   if (action === "setdue") {
     const id = parts[1];
-    const task = await prisma.task.findFirst({ where: accessTaskWhere(user.id, id) });
+    const task = await prisma.task.findFirst({ where: editableTaskWhere(user.id, id) });
     if (!task) return void answer(cq.id, "Not found");
     await prisma.task.update({ where: { id }, data: { dueDate: dueFromChoice(parts[2]) } });
     await answer(cq.id, "Updated");
@@ -1785,7 +1817,7 @@ async function handleCallback(cq) {
   if (action === "setassign") {
     const id = parts[1];
     const who = parts[2];
-    const task = await prisma.task.findFirst({ where: accessTaskWhere(user.id, id) });
+    const task = await prisma.task.findFirst({ where: editableTaskWhere(user.id, id) });
     if (!task) return void answer(cq.id, "Not found");
     const assigneeId = who === "none" ? null : who;
     await prisma.task.update({ where: { id }, data: { assigneeId } });
@@ -1800,7 +1832,7 @@ async function handleCallback(cq) {
     return void edit(chat, mid, "✏️ Send the new title:");
   }
   if (action === "tdelete") {
-    const task = await prisma.task.findFirst({ where: accessTaskWhere(user.id, arg) });
+    const task = await prisma.task.findFirst({ where: editableTaskWhere(user.id, arg) });
     if (!task) return void answer(cq.id, "Not found");
     await prisma.task.update({ where: { id: arg }, data: { deletedAt: new Date() } });
     await recomputeProgress(task.projectId);
@@ -1814,16 +1846,20 @@ async function handleCallback(cq) {
     });
   }
   if (action === "tundo") {
-    const task = await prisma.task.findUnique({ where: { id: arg } });
-    if (task) {
-      await prisma.task.update({ where: { id: arg }, data: { deletedAt: null } });
-      await recomputeProgress(task.projectId);
-    }
+    // callback_data comes from the client and can be forged, so the id is
+    // checked against what this user may edit (the soft-delete read filter
+    // is bypassed explicitly: the task is expected to be in the trash).
+    const task = await prisma.task.findFirst({
+      where: { ...editableTaskWhere(user.id, arg), deletedAt: { not: null } },
+    });
+    if (!task) return void answer(cq.id, "Not found");
+    await prisma.task.update({ where: { id: arg }, data: { deletedAt: null } });
+    await recomputeProgress(task.projectId);
     await answer(cq.id, "Restored");
     return void showTaskScreen(chat, mid, user, arg);
   }
   if (action === "ttimer") {
-    const task = await prisma.task.findFirst({ where: accessTaskWhere(user.id, arg) });
+    const task = await prisma.task.findFirst({ where: editableTaskWhere(user.id, arg) });
     if (!task) return void answer(cq.id, "Not found");
     if (task.timerStartedAt) {
       const elapsed = Math.max(

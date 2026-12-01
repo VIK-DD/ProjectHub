@@ -9,8 +9,8 @@ import { prisma } from "@/lib/prisma";
 import {
   MAX_SIZE,
   UPLOAD_DIR,
-  canAccessProject,
-  canAccessTask,
+  canAttachToProject,
+  canAttachToTask,
 } from "@/lib/attachments-access";
 
 export const runtime = "nodejs";
@@ -36,8 +36,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Missing target" }, { status: 400 });
 
   const allowed = taskId
-    ? await canAccessTask(userId, taskId)
-    : await canAccessProject(userId, projectId!);
+    ? await canAttachToTask(userId, taskId)
+    : await canAttachToProject(userId, projectId!);
   if (!allowed)
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 

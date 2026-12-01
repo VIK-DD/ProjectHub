@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { errorMessage, errorStack, logAppError } from "@/lib/error-logger";
 import { rateLimit } from "@/lib/rate-limit";
+import { isSameOrigin } from "@/lib/same-origin";
 
 // Hardening: this endpoint is intentionally unauthenticated — the React error
 // boundaries (error.tsx / global-error.tsx) must be able to report even when
@@ -11,6 +12,9 @@ import { rateLimit } from "@/lib/rate-limit";
 //   3. strict size caps on every field (bounds each log entry).
 const RATE_LIMIT = 30; // requests…
 const RATE_WINDOW_MS = 60_000; // …per minute, per IP
+// X-Forwarded-For is client-controlled when the app is reached directly, so
+// the per-IP limit can be dodged by rotating it. This ceiling cannot.
+const GLOBAL_RATE_LIMIT = 300; // requests per minute, all clients together
 
 const MAX_AREA = 64;
 const MAX_MESSAGE = 2_000;
@@ -24,15 +28,6 @@ function clientIp(req: Request): string {
   return req.headers.get("x-real-ip") ?? "unknown";
 }
 
-function sameOrigin(req: Request): boolean {
-  const origin = req.headers.get("origin");
-  if (!origin) return true; // same-origin fetches may omit Origin — don't block
-  try {
-    return new URL(origin).host === req.headers.get("host");
-  } catch {
-    return false;
-  }
-}
 
 function cap(value: unknown, max: number): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -55,10 +50,13 @@ function capMeta(meta: unknown): Record<string, unknown> | undefined {
 }
 
 export async function POST(req: Request) {
-  if (!sameOrigin(req)) {
+  if (!isSameOrigin(req)) {
     return NextResponse.json({ ok: false }, { status: 403 });
   }
-  if (!rateLimit(`client-errors:${clientIp(req)}`, RATE_LIMIT, RATE_WINDOW_MS)) {
+  if (
+    !rateLimit("client-errors:all", GLOBAL_RATE_LIMIT, RATE_WINDOW_MS) ||
+    !rateLimit(`client-errors:${clientIp(req)}`, RATE_LIMIT, RATE_WINDOW_MS)
+  ) {
     return NextResponse.json({ ok: false }, { status: 429 });
   }
 

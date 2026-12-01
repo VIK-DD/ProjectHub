@@ -10,6 +10,7 @@ import {
   canAccessProject,
   canAccessTask,
 } from "@/lib/attachments-access";
+import { attachmentHeaders } from "@/lib/attachment-headers";
 
 export const runtime = "nodejs";
 
@@ -36,13 +37,8 @@ export async function GET(
 
   try {
     const data = await readFile(path.join(UPLOAD_DIR, att.storedName));
-    const isImage = att.mimeType.startsWith("image/");
     return new NextResponse(new Uint8Array(data), {
-      headers: {
-        "Content-Type": att.mimeType,
-        "Content-Disposition": `${isImage ? "inline" : "attachment"}; filename="${encodeURIComponent(att.filename)}"`,
-        "Cache-Control": "private, max-age=3600",
-      },
+      headers: attachmentHeaders(att.mimeType, att.filename),
     });
   } catch {
     return NextResponse.json({ error: "File missing" }, { status: 404 });
