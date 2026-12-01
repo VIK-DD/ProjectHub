@@ -143,7 +143,7 @@ goes through Prisma, switching to Postgres later is a [two-line change](#-switch
 
 ## 🚀 Quick start (local)
 
-Requires **Node.js 18.18+** (Node 20 LTS recommended).
+Requires **Node.js 20+** (Node 22 LTS recommended).
 
 ```bash
 # 1. Clone
@@ -153,10 +153,13 @@ cd ProjectHub
 # 2. Install dependencies
 npm install
 
-# 3. Create the SQLite database + demo data (one command)
+# 3. Create your config
+cp .env.example .env
+
+# 4. Create the SQLite database + demo data (one command)
 npm run setup        # prisma generate + db push + seed
 
-# 4. Run the dev server
+# 5. Run the dev server
 npm run dev
 ```
 
@@ -178,10 +181,10 @@ Password: demo1234
 Tested on a Pi 4 / Pi 5 running 64-bit Raspberry Pi OS.
 
 <details>
-<summary><b>1. Install Node.js 20 LTS</b></summary>
+<summary><b>1. Install Node.js 22 LTS</b></summary>
 
 ```bash
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt-get install -y nodejs
 ```
 </details>
@@ -190,8 +193,10 @@ sudo apt-get install -y nodejs
 <summary><b>2. Get the app onto the Pi & install</b></summary>
 
 ```bash
+git clone https://github.com/VIK-DD/ProjectHub.git projecthub
 cd projecthub
 npm install
+cp .env.example .env
 ```
 </details>
 
@@ -329,7 +334,7 @@ needs HTTPS for full install; iOS Safari works over your LAN.)
 
 ## ⌨️ Keyboard shortcuts
 
-- **⌘K / Ctrl-K** — open the command palette (search, navigate, create a task in any project, toggle theme) -
+- **⌘K / Ctrl-K** — open the command palette (search, navigate, create a task in any project, toggle theme)
 
 ---
 
@@ -361,7 +366,7 @@ prisma/
                           # Bug, Note, Comment, Attachment, TimeEntry,
                           # ProjectMember, Notification, TelegramLinkToken, ActivityLog
   seed.ts
-tests/                    # unit tests (bot helpers, rate-limit)
+tests/                    # unit tests (bot helpers, rate-limit, server actions)
 ```
 
 ---
@@ -409,5 +414,5 @@ you'd like to change. Run `npm run lint` and `npm test` before submitting.
 </p>
 
 <p align="center">
-  <strong>Made to be calm, fast, and yours</strong> · Made in Moldova 🇲🇩
+  <strong>Calm, capable and yours</strong> · Made in Moldova 🇲🇩
 </p>
