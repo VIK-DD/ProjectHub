@@ -14,7 +14,7 @@ type SavedViewEntity = z.infer<typeof entitySchema>;
 const savedViewSchema = z.object({
   entityType: entitySchema,
   name: z.string().trim().min(1).max(60),
-  filters: z.record(z.string()).default({}),
+  filters: z.record(z.string(), z.string()).default({}),
 });
 
 export async function listSavedViews(

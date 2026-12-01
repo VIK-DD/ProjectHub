@@ -6,7 +6,7 @@ export type Result<T = object> =
   | { ok: false; error: string };
 
 export function firstError(error: z.ZodError): string {
-  return error.errors[0]?.message ?? "Invalid input";
+  return error.issues[0]?.message ?? "Invalid input";
 }
 
 /** Convert a form date string ("YYYY-MM-DD" or ISO) into a Date or null. */
